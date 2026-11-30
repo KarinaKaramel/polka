@@ -39,6 +39,7 @@ const ICONS = {
   play: '<path d="M7 4v16l13-8z"/>',
   cart: '<circle cx="9" cy="20" r="1.4"/><circle cx="18" cy="20" r="1.4"/><path d="M2 3h3l2.7 12.4a2 2 0 0 0 2 1.6h8a2 2 0 0 0 2-1.6L21 7H6"/>',
   refresh: '<path d="M21 12a9 9 0 1 1-2.6-6.4L21 8"/><path d="M21 3v5h-5"/>',
+  archive: '<rect x="3" y="4" width="18" height="4" rx="1"/><path d="M5 8v11a1 1 0 0 0 1 1h12a1 1 0 0 0 1-1V8M10 12h4"/>',
   trash: '<path d="M3 6h18M8 6V4h8v2M6 6l1 14h10l1-14"/>',
   share: '<path d="M12 3v13M7 8l5-5 5 5"/><path d="M5 14v5a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2v-5"/>',
   sparkle: '<path d="M12 3v4M12 17v4M3 12h4M17 12h4M6 6l2.5 2.5M15.5 15.5 18 18M6 18l2.5-2.5M15.5 8.5 18 6"/>',
@@ -512,10 +513,12 @@ function matches(it, q) {
 }
 function vHome() {
   const counts = {}; let favs = 0;
-  for (const it of S.items) { if (it.status === 'done') counts[it.type] = (counts[it.type] || 0) + 1; if (it.fav) favs++; }
-  let list = S.items;
+  const live = S.items.filter(x => !x.archived), arch = S.items.length - live.length;
+  for (const it of live) { if (it.status === 'done') counts[it.type] = (counts[it.type] || 0) + 1; if (it.fav) favs++; }
+  if (ui.cat === 'archive' && !arch) ui.cat = 'all';
+  let list = ui.cat === 'archive' ? S.items.filter(x => x.archived) : ui.q ? S.items : live;
   if (ui.cat === 'fav') list = list.filter(x => x.fav);
-  else if (ui.cat !== 'all') list = list.filter(x => x.type === ui.cat);
+  else if (ui.cat !== 'all' && ui.cat !== 'archive') list = list.filter(x => x.type === ui.cat);
   if (ui.q) list = list.filter(x => matches(x, ui.q));
   const noKey = !S.settings.geminiKey && S.items.some(x => x.status === 'queue');
   return `<div class="page">
@@ -532,9 +535,10 @@ function vHome() {
     ${noKey ? `<div class="hint" style="color:var(--warn)">Чтобы разбирать ссылки, добавь бесплатный ключ Gemini → <a href="#" data-act="tab" data-v="me">Настройки</a></div>` : S.items.length ? '' : `<div class="hint">Instagram, TikTok, Pinterest (пины и целые доски), YouTube и любые сайты. Можно сразу несколько ссылок.</div>`}
     ${ui.searching || ui.q ? `<div class="search"><input id="searchInput" placeholder="Поиск: «паста с креветками», «тушь», «Ремарк»…" value="${esc(ui.q)}" autocomplete="off"></div>` : ''}
     ${S.items.length ? `<div class="chips">
-      <button class="chip ${ui.cat === 'all' ? 'on' : ''}" data-act="cat" data-v="all">Все <span class="n">${S.items.length}</span></button>
+      <button class="chip ${ui.cat === 'all' ? 'on' : ''}" data-act="cat" data-v="all">Все <span class="n">${live.length}</span></button>
       ${favs ? `<button class="chip ${ui.cat === 'fav' ? 'on' : ''}" data-act="cat" data-v="fav">⭐ Избранное <span class="n">${favs}</span></button>` : ''}
       ${Object.entries(CATS).filter(([k]) => counts[k]).sort((a, b) => counts[b[0]] - counts[a[0]]).map(([k, c]) => `<button class="chip ${ui.cat === k ? 'on' : ''}" data-act="cat" data-v="${k}">${c.e} ${c.name} <span class="n">${counts[k]}</span></button>`).join('')}
+      ${arch ? `<button class="chip ${ui.cat === 'archive' ? 'on' : ''}" data-act="cat" data-v="archive">🗄️ Архив <span class="n">${arch}</span></button>` : ''}
     </div>` : ''}
     ${list.length ? `<div class="grid">${list.map(card).join('')}</div>` : emptyHome()}
   </div>`;
@@ -558,7 +562,7 @@ function card(it) {
   }
   return `<button class="card" data-act="open" data-id="${it.id}" style="--c:${c.c}">
     <img class="cv" data-m="${it.id}|cover" data-fb='<div class="cv ph">${esc(it.emoji || c.e)}</div>' alt="" style="aspect-ratio:auto;min-height:110px;max-height:330px">
-    <span class="pf">${pf(it.platform)}</span>${it.fav ? '<span class="fav">★</span>' : ''}
+    <span class="pf">${pf(it.platform)}</span>${it.fav ? '<span class="fav">★</span>' : ''}${it.archived && ui.cat !== 'archive' ? '<span class="fav" style="right:auto;left:38px;font-size:12px">🗄️</span>' : ''}
     <div class="bd"><div class="ct">${c.e} ${esc(c.one)}</div><div class="tt">${esc(it.title)}</div>
     <div class="mt">${cardMeta(it)}</div></div></button>`;
 }
@@ -628,6 +632,7 @@ function vDetail(it) {
       <button class="btn ghost" data-act="shareItem" data-id="${it.id}">${I('share')} Поделиться</button>
       <button class="btn ghost" data-act="retry" data-id="${it.id}">${I('refresh')} Разобрать заново</button>
       <button class="btn ghost" data-act="changeCat" data-id="${it.id}">${I('tag')} Категория</button>
+      <button class="btn ghost" data-act="archive" data-id="${it.id}">${I('archive')} ${it.archived ? 'Вернуть из архива' : 'В архив'}</button>
     </div>
     <div class="tiny faint" style="margin-top:16px">Добавлено ${new Date(it.added).toLocaleDateString('ru', { day: 'numeric', month: 'long', year: 'numeric' })}${it.model ? ' · ' + esc(it.model) : ''}</div>
   </div></div>`;
@@ -747,7 +752,7 @@ function vLists() {
       <div class="btns" style="margin-top:12px">${open.length ? `<button class="btn ghost" data-act="shopShare">${I('share')} Отправить список</button>` : ''}${done.length ? `<button class="btn ghost" data-act="shopClear">${I('trash')} Убрать купленное</button>` : ''}</div>`;
   } else if (ui.list === 'books' || ui.list === 'watch') {
     const isB = ui.list === 'books', key = isB ? 'books' : 'titles', ST = isB ? BST : WST;
-    const rows = []; for (const it of S.items) if (it.status === 'done' && it.data && Array.isArray(it.data[key]) && (isB ? it.type === 'books' : it.type === 'watch')) it.data[key].forEach((b, i) => rows.push([it, b, i]));
+    const rows = []; for (const it of S.items) if (!it.archived && it.status === 'done' && it.data && Array.isArray(it.data[key]) && (isB ? it.type === 'books' : it.type === 'watch')) it.data[key].forEach((b, i) => rows.push([it, b, i]));
     const f = ui.bookF; const shown = rows.filter(([, b]) => f === 'all' || (b.st || '') === (f === 'none' ? '' : f));
     const cnt = k => rows.filter(([, b]) => (b.st || '') === k).length;
     const filters = isB ? [['all', 'Все', rows.length], ['want', 'Хочу', cnt('want')], ['doing', 'Читаю', cnt('doing')], ['done', 'Прочитано', cnt('done')]] : [['all', 'Все', rows.length], ['want', 'Хочу', cnt('want')], ['done', 'Посмотрено', cnt('done')]];
@@ -755,7 +760,7 @@ function vLists() {
       <div class="box">${shown.map(([it, b, i]) => isB ? bookRow(it, b, i, true) : watchRow(it, b, i, true)).join('') || '<div class="li muted">Здесь пока пусто</div>'}</div>`
       : `<div class="empty"><div class="big">${isB ? '📚' : '🎬'}</div><h3>${isB ? 'Книг пока нет' : 'Пока пусто'}</h3><div>${isB ? 'Кинь доску или пин Pinterest с книгами, пост-подборку из Instagram или TikTok — книги появятся здесь' : 'Кинь подборку фильмов или сериалов — они появятся здесь'}</div></div>`;
   } else {
-    const rows = []; for (const it of S.items) if (it.status === 'done' && it.type === 'places') it.data.places.forEach((p, i) => rows.push([it, p, i]));
+    const rows = []; for (const it of S.items) if (!it.archived && it.status === 'done' && it.type === 'places') it.data.places.forEach((p, i) => rows.push([it, p, i]));
     const byCity = {}; for (const r of rows) { const c = r[1].city || r[0].data.city || 'Без города'; (byCity[c] = byCity[c] || []).push(r); }
     body = rows.length ? Object.entries(byCity).map(([c, arr]) => `<div class="box" style="margin-bottom:12px"><div class="grp">${esc(c)} · ${arr.length}</div>${arr.map(([it, p, i]) => placeRow(it, p, i, true)).join('')}</div>`).join('')
       : `<div class="empty"><div class="big">📍</div><h3>Мест пока нет</h3><div>Кидай рилсы «куда сходить в …» — места соберутся здесь по городам</div></div>`;
@@ -914,6 +919,12 @@ const A = {
   pickFiles: () => $('#filePick').click(),
   open: el => openItem(el.dataset.id),
   close: () => history.back(),
+  archive: el => {
+    const it = item(el.dataset.id); closeSheet();
+    it.archived = !it.archived; save();
+    if (it.archived && ui.open === it.id) history.back();
+    render(); toast(it.archived ? 'Убрано в архив 🗄️' : 'Вернула на полку');
+  },
   fav: el => { const it = item(el.dataset.id); it.fav = !it.fav; save(); renderDetail(); },
   more: el => {
     const it = item(el.dataset.id);
@@ -921,6 +932,7 @@ const A = {
       ${it.url ? `<a class="opt" href="${esc(it.url)}" target="_blank" rel="noopener">${I('ext')} Открыть оригинал</a><button class="opt" data-act="copyLink" data-id="${it.id}">${I('paste')} Скопировать ссылку</button>` : ''}
       <button class="opt" data-act="retryHint" data-id="${it.id}">${I('sparkle')} Разобрать заново с подсказкой</button>
       ${it.status === 'done' ? `<button class="opt" data-act="changeCat" data-id="${it.id}">${I('tag')} Сменить категорию</button>` : ''}
+      <button class="opt" data-act="archive" data-id="${it.id}">${I('archive')} ${it.archived ? 'Вернуть из архива' : 'В архив'}</button>
       <button class="opt" data-act="del" data-id="${it.id}" style="color:var(--err)">${I('trash').replace('<svg', '<svg style="color:var(--err)"')} Удалить</button></div>`);
   },
   copyLink: el => { closeSheet(); navigator.clipboard.writeText(item(el.dataset.id).url).then(() => toast('Ссылка скопирована')); },
